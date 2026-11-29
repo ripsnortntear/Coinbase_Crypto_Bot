@@ -11,6 +11,7 @@ class MomentumStrategy extends base_strategy_1.BaseStrategy {
     lastStopLossTime = 0;
     lastSlCooldownLogTime = 0;
     lastGuardLogTime = 0;
+    lowCashPaused = false;
     isPlacingOrder = false;
     constructor(bot, account, exchangeManager) {
         super(bot, account, exchangeManager);
@@ -111,9 +112,13 @@ class MomentumStrategy extends base_strategy_1.BaseStrategy {
             const cashCheck = await this.hasSufficientCash(this.config.orderAmount);
             if (!cashCheck.ok) {
                 this.lastBuyErrorTime = nowTs;
-                this.log("warn", `Momentum BUY skipped: need $${this.config.orderAmount.toFixed(2)} free USD/USDC (have $${cashCheck.availableUsd.toFixed(2)}). Cooling down 5m.`);
+                if (!this.lowCashPaused) {
+                    this.lowCashPaused = true;
+                    this.log("warn", `Momentum BUY auto-paused: need $${this.config.orderAmount.toFixed(2)} free USD/USDC (have $${cashCheck.availableUsd.toFixed(2)}). Will auto-resume when funds are available.`);
+                }
                 return;
             }
+            this.lowCashPaused = false;
             this.log("info", `BUY Signal: RSI oversold rebound (${prevRsi.toFixed(1)} -> ${currentRsi.toFixed(1)}) at $${lastPrice}`);
             const amount = Number((this.config.orderAmount / lastPrice).toFixed(5));
             if (amount > 0) {

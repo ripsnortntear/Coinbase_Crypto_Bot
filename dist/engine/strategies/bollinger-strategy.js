@@ -11,6 +11,7 @@ class BollingerStrategy extends base_strategy_1.BaseStrategy {
     lastStopLossTime = 0;
     lastSlCooldownLogTime = 0;
     lastGuardLogTime = 0;
+    lowCashPaused = false;
     isPlacingOrder = false;
     constructor(bot, account, exchangeManager) {
         super(bot, account, exchangeManager);
@@ -107,9 +108,13 @@ class BollingerStrategy extends base_strategy_1.BaseStrategy {
             const cashCheck = await this.hasSufficientCash(this.config.orderAmount);
             if (!cashCheck.ok) {
                 this.lastBuyErrorTime = nowTs;
-                this.log("warn", `Bollinger BUY skipped: need $${this.config.orderAmount.toFixed(2)} free USD/USDC (have $${cashCheck.availableUsd.toFixed(2)}). Cooling down 5m.`);
+                if (!this.lowCashPaused) {
+                    this.lowCashPaused = true;
+                    this.log("warn", `Bollinger BUY auto-paused: need $${this.config.orderAmount.toFixed(2)} free USD/USDC (have $${cashCheck.availableUsd.toFixed(2)}). Will auto-resume when funds are available.`);
+                }
                 return;
             }
+            this.lowCashPaused = false;
             this.log("info", `Bollinger BUY Signal: Price $${lastPrice} <= Lower Band $${currentBB.lower.toFixed(2)}`);
             const amount = Number((this.config.orderAmount / lastPrice).toFixed(5));
             if (amount > 0) {
