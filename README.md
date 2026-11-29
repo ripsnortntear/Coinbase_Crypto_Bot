@@ -111,7 +111,7 @@ chmod +x setup.sh
 ./setup.sh
 ```
 
-> [!TIP]
+> [!IMPORTANT]
 > **Zero Root / Sudo Required!** If Node.js is missing or below v22, `setup.sh` automatically downloads a verified portable Node.js binary into `runtime/node/` without requiring administrator privileges.
 
 ```bash
