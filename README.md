@@ -77,8 +77,8 @@ flowchart TD
 
 Choose your operating system below for an instant setup:
 
-<details open>
-<summary><b>🪟 Windows 10 / 11 / Windows Server (Native 1-Click Wizard)</b></summary>
+<details>
+<summary><b>💻 Windows 10 / 11 / Windows Server (Native 1-Click Wizard)</b></summary>
 
 <br/>
 
@@ -97,7 +97,7 @@ stop.bat     :: Graceful shutdown
 
 </details>
 
-<details open>
+<details>
 <summary><b>🐧 Linux / Raspberry Pi / macOS (Universal Interactive Installer)</b></summary>
 
 <br/>
@@ -111,8 +111,7 @@ chmod +x setup.sh
 ./setup.sh
 ```
 
-> [!IMPORTANT]
-> **Zero Root / Sudo Required!** If Node.js is missing or below v22, `setup.sh` automatically downloads a verified portable Node.js binary into `runtime/node/` without requiring administrator privileges.
+> **💡 Zero Root / Sudo Required:** If Node.js is missing or below v22, `setup.sh` automatically downloads a verified portable Node.js binary into `runtime/node/` without requiring administrator privileges.
 
 ```bash
 # Process Management:
@@ -137,10 +136,9 @@ cp .env.example .env
 # Edit .env with your desired PORT and ADMIN credentials
 docker compose up -d
 ```
+</details>
 
 Access the dashboard at `http://localhost:29600`.
-
-</details>
 
 ---
 
@@ -221,7 +219,7 @@ sudo certbot --apache -d crypto.yourdomain.com
 </details>
 
 <details>
-<summary><b>🟩 Nginx Configuration</b></summary>
+<summary><b>🔀 Nginx Configuration</b></summary>
 
 <br/>
 
