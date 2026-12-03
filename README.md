@@ -3,7 +3,7 @@
 # ⚡ COINBASE CRYPTO BOT
 ### Autonomous • Fee-Shielded • Zero-Dependency Algorithmic Trading Terminal
 
-[![GitHub Release](https://img.shields.io/badge/Release-v1.2.20-7c3aed?style=for-the-badge&logo=github)](https://github.com/ripsnortntear/Coinbase_Crypto_Bot/releases/latest)
+[![GitHub Release](https://img.shields.io/badge/Release-v1.2.21-7c3aed?style=for-the-badge&logo=github)](https://github.com/ripsnortntear/Coinbase_Crypto_Bot/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/ripsnortntear/Coinbase_Crypto_Bot/ci.yml?style=for-the-badge&logo=githubactions&logoColor=white&label=CI%20Tests)](https://github.com/ripsnortntear/Coinbase_Crypto_Bot/actions/workflows/ci.yml)
 [![Node.js](https://img.shields.io/badge/Node.js-v22+-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)](https://nodejs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
@@ -15,7 +15,7 @@
 <br/>
 
 [**📖 Explore Wiki Documentation**](https://github.com/ripsnortntear/Coinbase_Crypto_Bot/wiki) •
-[**📦 Download Latest Release (v1.2.20)**](https://github.com/ripsnortntear/Coinbase_Crypto_Bot/releases/latest) •
+[**📦 Download Latest Release (v1.2.21)**](https://github.com/ripsnortntear/Coinbase_Crypto_Bot/releases/latest) •
 [**🐛 Report Issue**](https://github.com/ripsnortntear/Coinbase_Crypto_Bot/issues) •
 [**✨ Request Feature**](https://github.com/ripsnortntear/Coinbase_Crypto_Bot/issues)
 

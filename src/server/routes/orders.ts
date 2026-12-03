@@ -1,6 +1,8 @@
 import { Router, Request, Response } from "express";
+import crypto from "crypto";
 import { getDatabase } from "../../db/database";
 import { ExchangeManager } from "../../engine/exchange-manager";
+import { DailyRotator } from "../../engine/daily-rotator";
 import { ExchangeAccount, Order } from "../../engine/types";
 
 export function createOrdersRouter(exchangeManager: ExchangeManager): Router {
@@ -88,6 +90,70 @@ export function createOrdersRouter(exchangeManager: ExchangeManager): Router {
         INSERT INTO system_logs (level, symbol, message, timestamp)
         VALUES ('trade', ?, ?, ?)
       `).run(symbol, `Manual ${side.toUpperCase()} ${type.toUpperCase()}: ${numAmount} @ $${numPrice.toFixed(2)}`, new Date().toISOString());
+
+      // If a manual sell liquidated the coin (< $1.00 remaining on exchange), reconcile bot DB positions
+      // and trigger pending-rotation cleanup for queued bots on that symbol.
+      if (side === "sell") {
+        try {
+          const upperSymbol = symbol.toUpperCase();
+          const baseAsset = upperSymbol.split("/")[0];
+          const execPrice = order.price || numPrice;
+          let shouldReconcile = account.is_paper === 1;
+
+          if (account.is_paper === 0) {
+            const balances = await exchangeManager.fetchBalances(account, true);
+            const remainingBase = Number(balances[baseAsset]?.total ?? balances[baseAsset]?.free ?? 0);
+            const remainingUsd = execPrice > 0 ? remainingBase * execPrice : 0;
+            shouldReconcile = remainingBase <= 0.00005 || (execPrice > 0 && remainingUsd < 1.0);
+          }
+
+          if (shouldReconcile) {
+            const matchingBots = db
+              .prepare("SELECT id, name FROM trading_bots WHERE exchange_account_id = ? AND symbol = ?")
+              .all(account.id, upperSymbol) as { id: string; name: string }[];
+
+            const rotator = DailyRotator.getInstance();
+            for (const bot of matchingBots) {
+              const lastSell = db
+                .prepare("SELECT MAX(timestamp) as ts FROM trades WHERE bot_id = ? AND side = 'sell'")
+                .get(bot.id) as { ts: string | null } | undefined;
+              const buys = lastSell?.ts
+                ? (db
+                    .prepare("SELECT amount FROM trades WHERE bot_id = ? AND side = 'buy' AND timestamp > ?")
+                    .all(bot.id, lastSell.ts) as { amount: number }[])
+                : (db
+                    .prepare("SELECT amount FROM trades WHERE bot_id = ? AND side = 'buy'")
+                    .all(bot.id) as { amount: number }[]);
+              const dbOpenQty = buys.reduce((s, r) => s + Number(r.amount || 0), 0);
+
+              if (dbOpenQty > 0.00005) {
+                db.prepare(`
+                  INSERT INTO trades (
+                    id, bot_id, symbol, side, price, amount, cost, fee, realized_pnl, is_paper, timestamp
+                  ) VALUES (?, ?, ?, 'sell', ?, ?, ?, 0, 0, ?, ?)
+                `).run(
+                  `manual-reconcile-${crypto.randomUUID()}`,
+                  bot.id,
+                  upperSymbol,
+                  execPrice,
+                  dbOpenQty,
+                  dbOpenQty * execPrice,
+                  account.is_paper,
+                  new Date().toISOString()
+                );
+              }
+
+              if (rotator?.isPendingRotation(bot.id)) {
+                setTimeout(() => {
+                  rotator.onBotClosedPosition(bot.id).catch(() => {});
+                }, 500);
+              }
+            }
+          }
+        } catch (recErr: any) {
+          console.warn("[OrdersRouter] Manual sell reconciliation notice:", recErr.message);
+        }
+      }
 
       res.json({ ok: true, data: order });
     } catch (err: any) {
