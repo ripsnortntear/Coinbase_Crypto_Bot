@@ -200,7 +200,14 @@ class DailyRotator {
                 if (STABLE_BASES.has(base))
                     return false;
                 const m = markets[t.symbol];
-                return Boolean(m && m.active && (t.last || 0) > 0);
+                if (!m || !m.active || !(t.last > 0))
+                    return false;
+                // Require >= $5M 24h quote volume and tight <= 0.4% bid-ask spread to exclude micro-cap chop
+                if ((t.quoteVolume || 0) < 5_000_000)
+                    return false;
+                if (t.bid > 0 && t.ask > 0 && (t.ask - t.bid) / t.last > 0.004)
+                    return false;
+                return true;
             })
                 .sort((a, b) => (b.quoteVolume || 0) - (a.quoteVolume || 0))
                 .slice(0, 13)
@@ -252,10 +259,9 @@ class DailyRotator {
                     catch { }
                 }
             }
-            // Rank all (symbol, strategyType) candidates descending; multiple profitable strategies per coin are allowed
+            // Rank all (symbol, strategyType) candidates descending; concentrate on top 4 profitable setups
             const ranked = [...candidates].sort((a, b) => b.score - a.score);
-            // Select all profitable (market, strategy) pairs (returnPct > 0); bounded by MAX_RUNNING_BOTS (99) and free cash
-            const winners = ranked.filter((c) => c.returnPct > 0);
+            const winners = ranked.filter((c) => c.returnPct > 0).slice(0, 4);
             const winnerKeys = new Set(winners.map((w) => `${w.symbol}:${w.strategyType}`));
             const account = this.db.prepare("SELECT * FROM exchange_accounts WHERE is_paper = 0 AND is_active = 1 LIMIT 1").get();
             if (account) {
@@ -283,16 +289,17 @@ class DailyRotator {
                     removedBots.push(`${bot.name} (${bot.symbol})`);
                 }
                 this.savePendingBots();
-                // 2. Deploy or update winning bots using available free USD + USDC (up to 99 running bots, strictly bounded by free cash)
-                const MAX_RUNNING_BOTS = 99;
+                // 2. Deploy or update top 4 winning bots while keeping 40% free USD/USDC in reserve for DCA safety orders
+                const MAX_RUNNING_BOTS = 4;
                 const freeCash = Number(balances["USD"]?.free || 0) + Number(balances["USDC"]?.free || 0);
-                let remainingFreeCash = freeCash;
-                const maxNewBotsByCash = Math.floor(freeCash / 4.0);
+                const deployableCash = Number((freeCash * 0.60).toFixed(2));
+                let remainingFreeCash = deployableCash;
+                const maxNewBotsByCash = Math.floor(deployableCash / 5.0);
                 const existingKeysAfterCleanup = new Set(this.db.prepare("SELECT symbol, strategy_type FROM trading_bots WHERE exchange_account_id = ?").all(account.id)
                     .map((b) => `${b.symbol}:${b.strategy_type}`));
                 const newWinnerCount = winners.filter((w) => !existingKeysAfterCleanup.has(`${w.symbol}:${w.strategyType}`)).length;
                 const fundableNewBots = Math.min(newWinnerCount, maxNewBotsByCash, MAX_RUNNING_BOTS);
-                const perBotCapital = fundableNewBots > 0 ? Math.max(4.0, Number((freeCash / fundableNewBots).toFixed(2))) : Math.max(4.0, Number(freeCash.toFixed(2)));
+                const perBotCapital = fundableNewBots > 0 ? Math.max(5.0, Number((deployableCash / fundableNewBots).toFixed(2))) : Math.max(5.0, Number(deployableCash.toFixed(2)));
                 for (const w of winners) {
                     const existing = this.db.prepare("SELECT * FROM trading_bots WHERE exchange_account_id = ? AND symbol = ? AND strategy_type = ?").get(account.id, w.symbol, w.strategyType);
                     const currentTotalBots = Number(this.db.prepare("SELECT COUNT(*) as cnt FROM trading_bots WHERE exchange_account_id = ?").get(account.id)?.cnt || 0);
@@ -302,10 +309,10 @@ class DailyRotator {
                             baseOrderAmount: Math.max(1.25, Number((perBotCapital * 0.25).toFixed(2))),
                             safetyOrderAmount: Math.max(1.25, Number((perBotCapital * 0.20).toFixed(2))),
                             maxSafetyOrders: 5,
-                            priceDropPercentage: Math.max(1.2, Number(w.config.priceDropPercentage || 1.8)),
-                            takeProfitPercentage: Math.max(5.0, Number(w.config.takeProfitPercentage || 6.5)),
+                            priceDropPercentage: Math.max(1.5, Number(w.config.priceDropPercentage || 1.8)),
+                            takeProfitPercentage: Math.max(3.0, Number(w.config.takeProfitPercentage || 4.0)),
                             trailingTakeProfitPercentage: Number(w.config.trailingTakeProfitPercentage || 0) || undefined,
-                            stopLossPercentage: 8.0,
+                            stopLossPercentage: 12.0,
                         }
                         : w.strategyType === "momentum_rsi"
                             ? {
@@ -314,7 +321,7 @@ class DailyRotator {
                                 rsiOverbought: 70,
                                 timeframe: "1h",
                                 orderAmount: Math.max(2.0, Number((perBotCapital * 0.5).toFixed(2))),
-                                takeProfitPercentage: Math.max(5.0, Number(w.config.takeProfitPercentage || 6.5)),
+                                takeProfitPercentage: Math.max(3.0, Number(w.config.takeProfitPercentage || 4.0)),
                                 stopLossPercentage: 6.0,
                             }
                             : {
@@ -322,7 +329,7 @@ class DailyRotator {
                                 stdDev: 2,
                                 timeframe: "1h",
                                 orderAmount: Math.max(2.0, Number((perBotCapital * 0.5).toFixed(2))),
-                                takeProfitPercentage: Math.max(5.0, Number(w.config.takeProfitPercentage || 6.5)),
+                                takeProfitPercentage: Math.max(3.0, Number(w.config.takeProfitPercentage || 4.0)),
                                 stopLossPercentage: 6.0,
                             };
                     if (existing) {
@@ -338,7 +345,7 @@ class DailyRotator {
                             deployedBots.push(`${existing.name} (started ${w.symbol} ${w.strategyType} TP +${botConfig.takeProfitPercentage}%)`);
                         }
                     }
-                    else if (remainingFreeCash >= 4.0 && currentTotalBots < MAX_RUNNING_BOTS && currentActiveBots < MAX_RUNNING_BOTS) {
+                    else if (remainingFreeCash >= 5.0 && currentTotalBots < MAX_RUNNING_BOTS && currentActiveBots < MAX_RUNNING_BOTS) {
                         const alloc = Math.min(perBotCapital, Number(remainingFreeCash.toFixed(2)));
                         remainingFreeCash -= alloc;
                         const botId = `bot-${crypto_1.default.randomUUID()}`;

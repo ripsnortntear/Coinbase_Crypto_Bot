@@ -160,10 +160,10 @@ export class RegimeGuard {
     if (
       btcChange1hPct <= -4.5 ||
       btcChange24hPct <= -8.0 ||
-      (fngValue <= 15 && btcChange1hPct <= -2.5)
+      fngValue <= 15
     ) {
       regime = "CRASH_RISK";
-      reason = `Crash risk detected: BTC 1h ${btcChange1hPct}%, 24h ${btcChange24hPct}%, F&G ${fngValue} (${fngLabel}). New buy entries paused.`;
+      reason = `Crash/Extreme-Fear guard active: F&G ${fngValue} (${fngLabel}), BTC 1h ${btcChange1hPct}%, 24h ${btcChange24hPct}%. New buy entries paused.`;
     } else if (fngValue <= 25 || btcVolatility24hPct >= 3.5 || btcChange1hPct <= -2.0) {
       regime = "CAUTION";
       reason = `Elevated caution: F&G ${fngValue} (${fngLabel}), BTC 1h ${btcChange1hPct}%, 24h range vol ${btcVolatility24hPct}%`;
