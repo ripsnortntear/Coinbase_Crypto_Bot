@@ -128,6 +128,25 @@ export class DailyRotator {
       return { isOpen: false, reason: "flat" };
     }
 
+    // If this bot is flat in the DB, check if a sibling bot on the same symbol owns the exchange balance
+    if (dbOpenQty <= 0.00005) {
+      const siblings = this.db
+        .prepare("SELECT id FROM trading_bots WHERE exchange_account_id = ? AND symbol = ? AND id != ?")
+        .all(bot.exchange_account_id, bot.symbol, bot.id) as { id: string }[];
+      const siblingOwnsPosition = siblings.some((sib) => {
+        const sibLastSell = this.db
+          .prepare("SELECT MAX(timestamp) as ts FROM trades WHERE bot_id = ? AND side = 'sell'")
+          .get(sib.id) as { ts: string | null } | undefined;
+        const sibBuys = sibLastSell?.ts
+          ? (this.db.prepare("SELECT amount FROM trades WHERE bot_id = ? AND side = 'buy' AND timestamp > ?").all(sib.id, sibLastSell.ts) as { amount: number }[])
+          : (this.db.prepare("SELECT amount FROM trades WHERE bot_id = ? AND side = 'buy'").all(sib.id) as { amount: number }[]);
+        return sibBuys.reduce((s, r) => s + Number(r.amount || 0), 0) > 0.00005;
+      });
+      if (siblingOwnsPosition) {
+        return { isOpen: false, reason: "flat (balance owned by sibling bot)" };
+      }
+    }
+
     try {
       const t = await this.exchangeManager.fetchTicker(bot.symbol, account.exchange_id);
       const price = Number(t.last || 0);
@@ -235,8 +254,8 @@ export class DailyRotator {
           if (STABLE_BASES.has(base)) return false;
           const m = markets[t.symbol];
           if (!m || !m.active || !(t.last > 0)) return false;
-          // Require >= $5M 24h quote volume and tight <= 0.4% bid-ask spread to exclude micro-cap chop
-          if ((t.quoteVolume || 0) < 5_000_000) return false;
+          // Require >= $20M 24h quote volume and tight <= 0.4% bid-ask spread to exclude micro-cap chop (FIGHT, RITUAL, etc.)
+          if ((t.quoteVolume || 0) < 20_000_000) return false;
           if (t.bid > 0 && t.ask > 0 && (t.ask - t.bid) / t.last > 0.004) return false;
           return true;
         })
