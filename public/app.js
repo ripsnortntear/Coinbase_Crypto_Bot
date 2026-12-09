@@ -180,7 +180,7 @@
     }
 
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const wsUrl = `${protocol}//${window.location.host}/crypto/ws`;
+    const wsUrl = `${protocol}//${window.location.host}${API_BASE}/ws`;
 
     try {
       clearTimeout(wsReconnectTimer);

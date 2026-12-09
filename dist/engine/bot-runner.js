@@ -24,10 +24,14 @@ class BotRunner extends events_1.default {
     activeStrategies = new Map();
     isRunning = false;
     isTicking = false;
+    isCandleLoopRunning = false;
+    isReconciling = false;
     loopInterval = null;
     candleInterval = null;
     reconcileInterval = null;
     mlInterval = null;
+    initReconcileTimer = null;
+    initMlTimer = null;
     activeSymbols = new Set(["ETH/USD", "BTC/USD", "SOL/USD", "BTC/USDT", "ETH/USDT"]);
     constructor(exchangeManager) {
         super();
@@ -52,13 +56,13 @@ class BotRunner extends events_1.default {
         // Live Exchange Order Reconciliation Loop (Every 15s)
         this.reconcileInterval = setInterval(() => this.reconcileLiveOrders(), 15000);
         // Initial immediate reconciliation
-        setTimeout(() => this.reconcileLiveOrders(), 2000);
+        this.initReconcileTimer = setTimeout(() => this.reconcileLiveOrders(), 2000);
         // Start Market Regime Guard (Fear & Greed + BTC Volatility)
         regime_guard_1.RegimeGuard.init(this.exchangeManager).start();
         // Load hot-swappable strategy plugins
         strategy_plugins_1.StrategyPluginLoader.loadAll();
         // Continuous ML Retraining Loop (initial at 6s, then every 15 minutes)
-        setTimeout(() => this.retrainMlModels(), 6000);
+        this.initMlTimer = setTimeout(() => this.retrainMlModels(), 6000);
         this.mlInterval = setInterval(() => this.retrainMlModels(), 15 * 60 * 1000);
         // Daily 24h Hyperopt Fleet Rotator
         daily_rotator_1.DailyRotator.init(this, this.exchangeManager).start();
@@ -74,6 +78,10 @@ class BotRunner extends events_1.default {
             clearInterval(this.reconcileInterval);
         if (this.mlInterval)
             clearInterval(this.mlInterval);
+        if (this.initReconcileTimer)
+            clearTimeout(this.initReconcileTimer);
+        if (this.initMlTimer)
+            clearTimeout(this.initMlTimer);
         regime_guard_1.RegimeGuard.getInstance()?.stop();
         daily_rotator_1.DailyRotator.getInstance()?.stop();
         this.activeStrategies.clear();
@@ -205,18 +213,26 @@ class BotRunner extends events_1.default {
         }
     }
     async candleLoop() {
-        this.checkDailyDrawdownCircuitBreaker();
-        for (const symbol of this.activeSymbols) {
-            try {
-                const candles = await this.exchangeManager.fetchOHLCV(symbol, "5m", 50);
-                for (const [botId, strategy] of this.activeStrategies.entries()) {
-                    const bot = this.db.prepare("SELECT symbol FROM trading_bots WHERE id = ?").get(botId);
-                    if (bot && bot.symbol === symbol) {
-                        await strategy.onCandle(candles);
+        if (this.isCandleLoopRunning)
+            return;
+        this.isCandleLoopRunning = true;
+        try {
+            this.checkDailyDrawdownCircuitBreaker();
+            for (const symbol of this.activeSymbols) {
+                try {
+                    const candles = await this.exchangeManager.fetchOHLCV(symbol, "5m", 50);
+                    for (const [botId, strategy] of this.activeStrategies.entries()) {
+                        const bot = this.db.prepare("SELECT symbol FROM trading_bots WHERE id = ?").get(botId);
+                        if (bot && bot.symbol === symbol) {
+                            await strategy.onCandle(candles);
+                        }
                     }
                 }
+                catch (err) { }
             }
-            catch (err) { }
+        }
+        finally {
+            this.isCandleLoopRunning = false;
         }
     }
     checkDailyDrawdownCircuitBreaker() {
@@ -259,6 +275,9 @@ class BotRunner extends events_1.default {
         }
     }
     async reconcileLiveOrders() {
+        if (this.isReconciling)
+            return;
+        this.isReconciling = true;
         try {
             const openLiveOrders = this.db.prepare("SELECT * FROM orders WHERE status = 'open' AND is_paper = 0").all();
             for (const order of openLiveOrders) {
@@ -339,6 +358,9 @@ class BotRunner extends events_1.default {
             }
         }
         catch (e) { }
+        finally {
+            this.isReconciling = false;
+        }
     }
 }
 exports.BotRunner = BotRunner;

@@ -10,11 +10,13 @@ exports.createSession = createSession;
 exports.verifySession = verifySession;
 exports.destroySession = destroySession;
 exports.parseSessionToken = parseSessionToken;
+exports.authenticateRequest = authenticateRequest;
 exports.authMiddleware = authMiddleware;
 const crypto_1 = __importDefault(require("crypto"));
 const database_1 = require("../db/database");
 const config_1 = require("../config");
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
+const LOOPBACK_ADDRS = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 function hashPassword(password, salt) {
     return crypto_1.default.scryptSync(password, salt, 64).toString("hex");
 }
@@ -22,8 +24,12 @@ function generateSalt() {
     return crypto_1.default.randomBytes(16).toString("hex");
 }
 function verifyPassword(password, salt, expectedHash) {
-    const actualHash = hashPassword(password, salt);
-    return crypto_1.default.timingSafeEqual(Buffer.from(actualHash, "hex"), Buffer.from(expectedHash, "hex"));
+    const actualBuf = Buffer.from(hashPassword(password, salt), "hex");
+    const expectedBuf = Buffer.from(expectedHash || "", "hex");
+    if (actualBuf.length === 0 || actualBuf.length !== expectedBuf.length) {
+        return false;
+    }
+    return crypto_1.default.timingSafeEqual(actualBuf, expectedBuf);
 }
 function createSession(userId, username) {
     const token = `cbsess_${crypto_1.default.randomBytes(32).toString("hex")}`;
@@ -58,46 +64,70 @@ function destroySession(token) {
 function parseSessionToken(req) {
     // 1. Check Bearer Authorization header
     const authHeader = req.headers.authorization;
-    if (authHeader && authHeader.startsWith("Bearer ")) {
+    if (typeof authHeader === "string" && authHeader.startsWith("Bearer ")) {
         return authHeader.substring(7).trim();
     }
     // 2. Check Cookie header for cb_session
     const cookieHeader = req.headers.cookie;
-    if (cookieHeader) {
+    if (typeof cookieHeader === "string") {
         const match = cookieHeader.match(/(?:^|;\s*)cb_session=([^;]+)/);
-        if (match)
-            return decodeURIComponent(match[1]);
+        if (match) {
+            try {
+                return decodeURIComponent(match[1]);
+            }
+            catch {
+                return null;
+            }
+        }
     }
     return null;
 }
-function authMiddleware(req, res, next) {
-    // Allow public static assets and auth API endpoints without login
-    const path = req.path;
-    if (path.startsWith("/api/auth/login") ||
-        path.startsWith("/api/system/health") ||
-        path.endsWith(".css") ||
-        path.endsWith(".js") ||
-        path.endsWith(".png") ||
-        path.endsWith(".ico") ||
-        path.endsWith(".svg")) {
-        return next();
-    }
-    // Optional SSO Reverse-Proxy fallback: if x-forwarded-user matches root admin
-    const forwardedUser = req.headers["x-forwarded-user"] || "";
-    if (forwardedUser && forwardedUser.toLowerCase() === config_1.CONFIG.rootAdminUser) {
-        req.user = { username: forwardedUser, isRoot: true };
-        return next();
+function authenticateRequest(req) {
+    // Only trust reverse-proxy SSO header from loopback peers or when explicitly opted in,
+    // preventing direct external callers from spoofing X-Forwarded-User.
+    const remoteAddr = req.socket?.remoteAddress || "";
+    const trustedProxy = process.env.TRUST_PROXY_AUTH === "true" || LOOPBACK_ADDRS.has(remoteAddr);
+    if (trustedProxy) {
+        const forwardedUser = req.headers["x-forwarded-user"] || "";
+        if (forwardedUser && forwardedUser.toLowerCase() === config_1.CONFIG.rootAdminUser) {
+            return { username: forwardedUser, isRoot: true };
+        }
     }
     const token = parseSessionToken(req);
     if (token) {
         const verified = verifySession(token);
         if (verified) {
-            req.user = verified;
-            return next();
+            return verified;
         }
     }
+    return null;
+}
+function authMiddleware(req, res, next) {
+    // Normalize subpath prefix (e.g., /crypto/api/... -> /api/...) so auth rules apply identically under BASE_PATH
+    let normalizedPath = req.path;
+    if (config_1.CONFIG.basePath && normalizedPath.startsWith(config_1.CONFIG.basePath)) {
+        normalizedPath = normalizedPath.slice(config_1.CONFIG.basePath.length) || "/";
+    }
+    const isApiPath = normalizedPath.startsWith("/api/");
+    // Allow public login/health endpoints and non-API static assets without login
+    if (normalizedPath === "/api/auth/login" ||
+        normalizedPath.startsWith("/api/auth/login/") ||
+        normalizedPath === "/api/system/health" ||
+        (!isApiPath &&
+            (normalizedPath.endsWith(".css") ||
+                normalizedPath.endsWith(".js") ||
+                normalizedPath.endsWith(".png") ||
+                normalizedPath.endsWith(".ico") ||
+                normalizedPath.endsWith(".svg")))) {
+        return next();
+    }
+    const user = authenticateRequest(req);
+    if (user) {
+        req.user = user;
+        return next();
+    }
     // If request is an API call, return 401 Unauthorized
-    if (path.startsWith("/api/")) {
+    if (isApiPath) {
         res.status(401).json({ ok: false, error: "Authentication required", loginRequired: true });
         return;
     }

@@ -123,6 +123,7 @@ export class BollingerStrategy extends BaseStrategy {
       this.log("info", `Bollinger BUY Signal: Price $${lastPrice} <= Lower Band $${currentBB.lower.toFixed(2)}`);
       const amount = Number((this.config.orderAmount / lastPrice).toFixed(5));
       if (amount > 0) {
+        this.isPlacingOrder = true;
         try {
           await this.placeOrder("buy", "market", lastPrice, amount, true);
           this.inPosition = true;
@@ -130,6 +131,8 @@ export class BollingerStrategy extends BaseStrategy {
         } catch (err: any) {
           this.lastBuyErrorTime = Date.now();
           this.log("error", `Failed executing Bollinger BUY (cooling down 5m): ${err.message}`);
+        } finally {
+          this.isPlacingOrder = false;
         }
       }
     }
@@ -138,8 +141,13 @@ export class BollingerStrategy extends BaseStrategy {
       const minTpPct = Math.max(2.0, Number(this.config.takeProfitPercentage || 2.5));
       const minTpPrice = this.entryPrice > 0 ? this.entryPrice * (1 + minTpPct / 100) : 0;
       if (lastPrice >= currentBB.middle && lastPrice >= minTpPrice) {
-        this.log("info", `Bollinger Mean Reversion Target: Price $${lastPrice} >= Middle Band $${currentBB.middle.toFixed(2)} (TP +${minTpPct}%)`);
-        await this.closePosition(lastPrice);
+        this.isPlacingOrder = true;
+        try {
+          this.log("info", `Bollinger Mean Reversion Target: Price $${lastPrice} >= Middle Band $${currentBB.middle.toFixed(2)} (TP +${minTpPct}%)`);
+          await this.closePosition(lastPrice);
+        } finally {
+          this.isPlacingOrder = false;
+        }
       }
     }
   }

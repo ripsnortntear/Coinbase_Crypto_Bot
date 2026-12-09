@@ -6,6 +6,7 @@ import { StrategyOptimizer } from "../src/engine/optimizer";
 import { MlPredictor } from "../src/engine/ml-predictor";
 import { StrategyPluginLoader } from "../src/engine/strategy-plugins";
 import { DcaStrategy } from "../src/engine/strategies/dca-strategy";
+import { verifyPassword, hashPassword, generateSalt, authMiddleware } from "../src/security/auth";
 import { Candle } from "../src/engine/types";
 
 function generateSyntheticCandles(count = 120, startPrice = 2000): Candle[] {
@@ -322,4 +323,67 @@ test("DcaStrategy aborts in-flight tick cleanly when bot is deleted during async
   assert.equal(placedOrders.length, 0, "Expected deleted bot not to place orders");
   const errLogs = memDb.prepare("SELECT message FROM system_logs WHERE bot_id = ? AND level = 'error'").all(botId);
   assert.equal(errLogs.length, 0, "Expected no FOREIGN KEY constraint error logs");
+});
+
+test("verifyPassword handles mismatched hash lengths safely without throwing", () => {
+  const salt = generateSalt();
+  const hash = hashPassword("correct-horse-battery-staple", salt);
+  assert.equal(verifyPassword("correct-horse-battery-staple", salt, hash), true);
+  assert.equal(verifyPassword("wrong-password", salt, hash), false);
+  assert.equal(verifyPassword("any", salt, "short"), false);
+  assert.equal(verifyPassword("any", salt, ""), false);
+});
+
+test("authMiddleware blocks static-extension API bypass and non-loopback x-forwarded-user spoofing", () => {
+  let statusCode = 200;
+  let nextCalled = false;
+  const mockRes: any = {
+    status(code: number) {
+      statusCode = code;
+      return this;
+    },
+    json() {
+      return this;
+    },
+  };
+
+  // 1. Static extension on an API route must still require authentication
+  const reqApiJs: any = {
+    path: "/api/bots/test.js",
+    headers: {},
+    socket: { remoteAddress: "203.0.113.10" },
+  };
+  authMiddleware(reqApiJs, mockRes, () => {
+    nextCalled = true;
+  });
+  assert.equal(nextCalled, false);
+  assert.equal(statusCode, 401);
+
+  // 2. Spoofed x-forwarded-user from non-loopback IP must be rejected
+  statusCode = 200;
+  nextCalled = false;
+  const reqSpoof: any = {
+    path: "/api/bots",
+    headers: { "x-forwarded-user": "admin" },
+    socket: { remoteAddress: "203.0.113.10" },
+  };
+  authMiddleware(reqSpoof, mockRes, () => {
+    nextCalled = true;
+  });
+  assert.equal(nextCalled, false);
+  assert.equal(statusCode, 401);
+
+  // 3. Loopback reverse-proxy x-forwarded-user is still permitted
+  statusCode = 200;
+  nextCalled = false;
+  const reqProxy: any = {
+    path: "/api/bots",
+    headers: { "x-forwarded-user": "admin" },
+    socket: { remoteAddress: "127.0.0.1" },
+  };
+  authMiddleware(reqProxy, mockRes, () => {
+    nextCalled = true;
+  });
+  assert.equal(nextCalled, true);
+  assert.equal(statusCode, 200);
 });

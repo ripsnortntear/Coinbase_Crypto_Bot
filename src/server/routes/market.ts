@@ -96,7 +96,7 @@ export function createMarketRouter(exchangeManager: ExchangeManager): Router {
     try {
       const symbol = (req.query.symbol as string) || "ETH/USD";
       const timeframe = (req.query.timeframe as string) || "5m";
-      const limit = Number(req.query.limit) || 120;
+      const limit = Math.min(720, Math.max(1, Number(req.query.limit) || 120));
       const defaultEx = symbol.endsWith("/USD") ? "coinbase" : "kraken";
       const exchangeId = (req.query.exchange as string) || defaultEx;
 

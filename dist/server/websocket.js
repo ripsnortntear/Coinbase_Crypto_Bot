@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.WebSocketManager = void 0;
 const ws_1 = require("ws");
+const auth_1 = require("../security/auth");
 class WebSocketManager {
     wss;
     clients = new Set();
@@ -11,11 +12,14 @@ class WebSocketManager {
             try {
                 const urlStr = request.url || "";
                 const host = request.headers.host || "localhost";
-                console.log(`[WS Upgrade Attempt] url: "${urlStr}" host: "${host}" upgrade: "${request.headers.upgrade}"`);
                 const pathname = new URL(urlStr, `http://${host}`).pathname;
                 if (pathname === "/ws" || pathname === "/crypto/ws" || pathname.endsWith("/ws") || pathname.endsWith("/ws/")) {
+                    if (!(0, auth_1.authenticateRequest)(request)) {
+                        socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+                        socket.destroy();
+                        return;
+                    }
                     this.wss.handleUpgrade(request, socket, head, (ws) => {
-                        console.log(`[WS Upgrade Success] client connected via ${pathname}`);
                         this.wss.emit("connection", ws, request);
                     });
                 }

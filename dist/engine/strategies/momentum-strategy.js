@@ -122,6 +122,7 @@ class MomentumStrategy extends base_strategy_1.BaseStrategy {
             this.log("info", `BUY Signal: RSI oversold rebound (${prevRsi.toFixed(1)} -> ${currentRsi.toFixed(1)}) at $${lastPrice}`);
             const amount = Number((this.config.orderAmount / lastPrice).toFixed(5));
             if (amount > 0) {
+                this.isPlacingOrder = true;
                 try {
                     await this.placeOrder("buy", "market", lastPrice, amount, true);
                     this.inPosition = true;
@@ -131,12 +132,21 @@ class MomentumStrategy extends base_strategy_1.BaseStrategy {
                     this.lastBuyErrorTime = Date.now();
                     this.log("error", `Failed executing Momentum BUY (cooling down 5m): ${err.message}`);
                 }
+                finally {
+                    this.isPlacingOrder = false;
+                }
             }
         }
         // SELL Signal: RSI overbought
         else if (this.inPosition && currentRsi >= overbought) {
-            this.log("info", `SELL Signal: RSI overbought (${currentRsi.toFixed(1)} >= ${overbought}) at $${lastPrice}`);
-            await this.closePosition(lastPrice);
+            this.isPlacingOrder = true;
+            try {
+                this.log("info", `SELL Signal: RSI overbought (${currentRsi.toFixed(1)} >= ${overbought}) at $${lastPrice}`);
+                await this.closePosition(lastPrice);
+            }
+            finally {
+                this.isPlacingOrder = false;
+            }
         }
     }
     async closePosition(currentPrice) {

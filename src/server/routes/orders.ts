@@ -12,7 +12,7 @@ export function createOrdersRouter(exchangeManager: ExchangeManager): Router {
   // List recent orders
   router.get("/", (req: Request, res: Response) => {
     try {
-      const limit = Number(req.query.limit) || 50;
+      const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 50));
       const status = req.query.status as string;
 
       let sql = `
@@ -41,7 +41,7 @@ export function createOrdersRouter(exchangeManager: ExchangeManager): Router {
   // List executed trades
   router.get("/trades", (req: Request, res: Response) => {
     try {
-      const limit = Number(req.query.limit) || 50;
+      const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 50));
       const trades = db.prepare(`
         SELECT t.*, b.name as bot_name
         FROM trades t
@@ -63,12 +63,24 @@ export function createOrdersRouter(exchangeManager: ExchangeManager): Router {
       if (!exchange_account_id || !symbol || !side || !type || !amount) {
         return res.status(400).json({ ok: false, error: "Missing required order parameters" });
       }
+      if (side !== "buy" && side !== "sell") {
+        return res.status(400).json({ ok: false, error: "Order side must be 'buy' or 'sell'" });
+      }
+      if (type !== "market" && type !== "limit") {
+        return res.status(400).json({ ok: false, error: "Order type must be 'market' or 'limit'" });
+      }
 
       const account = db.prepare("SELECT * FROM exchange_accounts WHERE id = ?").get(exchange_account_id) as ExchangeAccount | undefined;
       if (!account) return res.status(404).json({ ok: false, error: "Exchange account not found" });
 
       let numPrice = Number(price) || 0;
       const numAmount = Number(amount);
+      if (!Number.isFinite(numAmount) || numAmount <= 0) {
+        return res.status(400).json({ ok: false, error: "Order amount must be a positive number" });
+      }
+      if (type === "limit" && (!Number.isFinite(numPrice) || numPrice <= 0)) {
+        return res.status(400).json({ ok: false, error: "Limit order price must be a positive number" });
+      }
 
       if (type === "market" && numPrice <= 0) {
         try {

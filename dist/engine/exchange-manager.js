@@ -92,6 +92,11 @@ class ExchangeManager {
                     percentage: raw.percentage || 0,
                     timestamp: raw.timestamp || now,
                 };
+                if (this.tickerCache.size >= 250) {
+                    const oldestKey = this.tickerCache.keys().next().value;
+                    if (oldestKey !== undefined)
+                        this.tickerCache.delete(oldestKey);
+                }
                 this.tickerCache.set(cacheKey, { ticker, timestamp: now });
                 return ticker;
             }
@@ -130,6 +135,11 @@ class ExchangeManager {
                     close: item[4],
                     volume: item[5],
                 }));
+                if (this.ohlcvCache.size >= 250) {
+                    const oldestKey = this.ohlcvCache.keys().next().value;
+                    if (oldestKey !== undefined)
+                        this.ohlcvCache.delete(oldestKey);
+                }
                 this.ohlcvCache.set(cacheKey, { candles, timestamp: now });
                 return candles;
             }
@@ -176,6 +186,8 @@ class ExchangeManager {
         }
         let exOrder = null;
         let executedType = orderParams.type;
+        let remainingAmount = orderParams.amount;
+        let makerPartialOrder = null;
         // Hybrid Maker-First Execution: Attempt Post-Only limit order at top-of-book to save fees,
         // polling briefly before falling back to Market order for guaranteed fill.
         if (orderParams.makerFirst && orderParams.type === "market" && this.isMakerFirstEnabled()) {
@@ -202,12 +214,38 @@ class ExchangeManager {
                         console.log(`[ExchangeManager] Maker-First Post-Only FILLED for ${symbolToTrade} ${orderParams.side} @ $${makerPrice}`);
                     }
                     else if (postOrder?.id) {
-                        // Cancel unfilled post-only order and fall back to market
+                        // Cancel unfilled post-only order and re-fetch final fill state to prevent double-ordering
                         try {
                             await ex.cancelOrder(String(postOrder.id), symbolToTrade);
                         }
                         catch { }
-                        console.log(`[ExchangeManager] Maker-First timed out for ${symbolToTrade} ${orderParams.side}; falling back to Market.`);
+                        let finalState = null;
+                        try {
+                            finalState = await ex.fetchOrder(String(postOrder.id), symbolToTrade);
+                        }
+                        catch { }
+                        const filledSoFar = Number(finalState?.filled || 0);
+                        if (finalState?.status === "closed" || filledSoFar >= orderParams.amount * 0.99) {
+                            exOrder = finalState;
+                            executedType = "limit";
+                            console.log(`[ExchangeManager] Maker-First Post-Only FILLED during cancel check for ${symbolToTrade} ${orderParams.side}`);
+                        }
+                        else if (filledSoFar > 0) {
+                            const leftover = Number((orderParams.amount - filledSoFar).toFixed(8));
+                            if (leftover * orderParams.price < 1.0) {
+                                exOrder = { ...finalState, status: "closed" };
+                                executedType = "limit";
+                                console.log(`[ExchangeManager] Maker-First partially filled (${filledSoFar}/${orderParams.amount}); remainder < $1.00, skipping market fallback.`);
+                            }
+                            else {
+                                makerPartialOrder = finalState;
+                                remainingAmount = leftover;
+                                console.log(`[ExchangeManager] Maker-First partially filled (${filledSoFar}/${orderParams.amount}); falling back to Market for remaining ${remainingAmount}.`);
+                            }
+                        }
+                        else {
+                            console.log(`[ExchangeManager] Maker-First timed out for ${symbolToTrade} ${orderParams.side}; falling back to Market.`);
+                        }
                     }
                 }
             }
@@ -217,7 +255,7 @@ class ExchangeManager {
         }
         if (!exOrder) {
             try {
-                exOrder = await ex.createOrder(symbolToTrade, orderParams.type, orderParams.side, orderParams.amount, orderParams.price);
+                exOrder = await ex.createOrder(symbolToTrade, orderParams.type, orderParams.side, remainingAmount, orderParams.price);
             }
             catch (orderErr) {
                 const errMsg = (orderErr.message || "").toLowerCase();
@@ -225,7 +263,8 @@ class ExchangeManager {
                 if (account.exchange_id === "coinbase" && isBalanceErr) {
                     if (orderParams.side === "buy" && symbolToTrade.endsWith("/USD")) {
                         const altSymbol = symbolToTrade.replace(/\/USD$/, "/USDC");
-                        exOrder = await ex.createOrder(altSymbol, orderParams.type, orderParams.side, orderParams.amount, orderParams.price);
+                        symbolToTrade = altSymbol;
+                        exOrder = await ex.createOrder(altSymbol, orderParams.type, orderParams.side, remainingAmount, orderParams.price);
                     }
                     else if (orderParams.side === "sell") {
                         // Live fee deduction or rounding mismatch: force-fetch live balance and clamp
@@ -235,7 +274,7 @@ class ExchangeManager {
                         // Floor down to 5 decimals with 0.5% margin for fee buffer
                         const clampedAmount = Math.floor(freeBase * 0.995 * 100000) / 100000;
                         if (clampedAmount > 0 && clampedAmount * orderParams.price >= 1.0) {
-                            console.log(`[ExchangeManager] Auto-clamping sell order from ${orderParams.amount} to verified free ${clampedAmount} ${baseAsset}`);
+                            console.log(`[ExchangeManager] Auto-clamping sell order from ${remainingAmount} to verified free ${clampedAmount} ${baseAsset}`);
                             exOrder = await ex.createOrder(symbolToTrade, orderParams.type, orderParams.side, clampedAmount, orderParams.price);
                         }
                         else {
@@ -249,6 +288,27 @@ class ExchangeManager {
                 else {
                     throw orderErr;
                 }
+            }
+            // Merge any partial maker fill with the market remainder so DB cost/filled/fee stay accurate
+            if (makerPartialOrder && exOrder) {
+                const partialFilled = Number(makerPartialOrder.filled || 0);
+                const partialPrice = makerPartialOrder.average || makerPartialOrder.price || orderParams.price;
+                const partialCost = makerPartialOrder.cost || partialFilled * partialPrice;
+                const partialFee = Number(makerPartialOrder.fee?.cost || partialCost * 0.004);
+                const mktFilled = exOrder.filled !== undefined ? Number(exOrder.filled) : remainingAmount;
+                const mktPrice = exOrder.average || exOrder.price || orderParams.price;
+                const mktCost = exOrder.cost || mktFilled * mktPrice;
+                const mktFee = Number(exOrder.fee?.cost || mktCost * 0.009);
+                const totalFilled = partialFilled + mktFilled;
+                const totalCost = partialCost + mktCost;
+                exOrder = {
+                    ...exOrder,
+                    amount: orderParams.amount,
+                    filled: totalFilled,
+                    cost: totalCost,
+                    average: totalFilled > 0 ? totalCost / totalFilled : mktPrice,
+                    fee: { cost: Number((partialFee + mktFee).toFixed(4)) },
+                };
             }
         }
         const db = (0, database_1.getDatabase)();

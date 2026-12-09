@@ -22,10 +22,14 @@ export class BotRunner extends EventEmitter {
   private activeStrategies: Map<string, BaseStrategy> = new Map();
   private isRunning = false;
   private isTicking = false;
+  private isCandleLoopRunning = false;
+  private isReconciling = false;
   private loopInterval: NodeJS.Timeout | null = null;
   private candleInterval: NodeJS.Timeout | null = null;
   private reconcileInterval: NodeJS.Timeout | null = null;
   private mlInterval: NodeJS.Timeout | null = null;
+  private initReconcileTimer: NodeJS.Timeout | null = null;
+  private initMlTimer: NodeJS.Timeout | null = null;
   private activeSymbols: Set<string> = new Set(["ETH/USD", "BTC/USD", "SOL/USD", "BTC/USDT", "ETH/USDT"]);
 
   constructor(exchangeManager: ExchangeManager) {
@@ -56,7 +60,7 @@ export class BotRunner extends EventEmitter {
     // Live Exchange Order Reconciliation Loop (Every 15s)
     this.reconcileInterval = setInterval(() => this.reconcileLiveOrders(), 15000);
     // Initial immediate reconciliation
-    setTimeout(() => this.reconcileLiveOrders(), 2000);
+    this.initReconcileTimer = setTimeout(() => this.reconcileLiveOrders(), 2000);
 
     // Start Market Regime Guard (Fear & Greed + BTC Volatility)
     RegimeGuard.init(this.exchangeManager).start();
@@ -65,7 +69,7 @@ export class BotRunner extends EventEmitter {
     StrategyPluginLoader.loadAll();
 
     // Continuous ML Retraining Loop (initial at 6s, then every 15 minutes)
-    setTimeout(() => this.retrainMlModels(), 6000);
+    this.initMlTimer = setTimeout(() => this.retrainMlModels(), 6000);
     this.mlInterval = setInterval(() => this.retrainMlModels(), 15 * 60 * 1000);
 
     // Daily 24h Hyperopt Fleet Rotator
@@ -80,6 +84,8 @@ export class BotRunner extends EventEmitter {
     if (this.candleInterval) clearInterval(this.candleInterval);
     if (this.reconcileInterval) clearInterval(this.reconcileInterval);
     if (this.mlInterval) clearInterval(this.mlInterval);
+    if (this.initReconcileTimer) clearTimeout(this.initReconcileTimer);
+    if (this.initMlTimer) clearTimeout(this.initMlTimer);
     RegimeGuard.getInstance()?.stop();
     DailyRotator.getInstance()?.stop();
     this.activeStrategies.clear();
@@ -226,17 +232,23 @@ export class BotRunner extends EventEmitter {
   }
 
   private async candleLoop(): Promise<void> {
-    this.checkDailyDrawdownCircuitBreaker();
-    for (const symbol of this.activeSymbols) {
-      try {
-        const candles = await this.exchangeManager.fetchOHLCV(symbol, "5m", 50);
-        for (const [botId, strategy] of this.activeStrategies.entries()) {
-          const bot = this.db.prepare("SELECT symbol FROM trading_bots WHERE id = ?").get(botId) as any;
-          if (bot && bot.symbol === symbol) {
-            await strategy.onCandle(candles);
+    if (this.isCandleLoopRunning) return;
+    this.isCandleLoopRunning = true;
+    try {
+      this.checkDailyDrawdownCircuitBreaker();
+      for (const symbol of this.activeSymbols) {
+        try {
+          const candles = await this.exchangeManager.fetchOHLCV(symbol, "5m", 50);
+          for (const [botId, strategy] of this.activeStrategies.entries()) {
+            const bot = this.db.prepare("SELECT symbol FROM trading_bots WHERE id = ?").get(botId) as any;
+            if (bot && bot.symbol === symbol) {
+              await strategy.onCandle(candles);
+            }
           }
-        }
-      } catch (err: any) {}
+        } catch (err: any) {}
+      }
+    } finally {
+      this.isCandleLoopRunning = false;
     }
   }
 
@@ -287,6 +299,8 @@ export class BotRunner extends EventEmitter {
   }
 
   private async reconcileLiveOrders(): Promise<void> {
+    if (this.isReconciling) return;
+    this.isReconciling = true;
     try {
       const openLiveOrders = this.db.prepare(
         "SELECT * FROM orders WHERE status = 'open' AND is_paper = 0"
@@ -375,6 +389,8 @@ export class BotRunner extends EventEmitter {
           // Order query error or network blip
         }
       }
-    } catch (e) {}
+    } catch (e) {} finally {
+      this.isReconciling = false;
+    }
   }
 }

@@ -110,6 +110,7 @@ class CustomRuleStrategy extends base_strategy_1.BaseStrategy {
         }
         const amount = Number((this.config.orderAmountUsd / lastPrice).toFixed(5));
         if (amount > 0) {
+            this.isPlacingOrder = true;
             try {
                 await this.placeOrder("buy", "market", lastPrice, amount, true);
                 this.inPosition = true;
@@ -118,6 +119,9 @@ class CustomRuleStrategy extends base_strategy_1.BaseStrategy {
             catch (err) {
                 this.lastBuyErrorTime = Date.now();
                 this.log("error", `Visual Rule BUY failed (cooling down 5m): ${err.message}`);
+            }
+            finally {
+                this.isPlacingOrder = false;
             }
         }
     }

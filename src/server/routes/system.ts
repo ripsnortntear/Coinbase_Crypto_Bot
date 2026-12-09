@@ -145,7 +145,7 @@ export function createSystemRouter(botRunner: BotRunner, exchangeManager: Exchan
   // Query logs
   router.get("/logs", (req: Request, res: Response) => {
     try {
-      const limit = Number(req.query.limit) || 100;
+      const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 100));
       const logs = db.prepare(`
         SELECT l.*, b.name as bot_name
         FROM system_logs l

@@ -29,9 +29,9 @@ function createApp(botRunner, exchangeManager) {
             let html = fs_1.default.readFileSync(htmlPath, "utf8");
             const injection = `
   <script>
-    window.__BASE_PATH__ = "${config_1.CONFIG.basePath}";
-    window.__FQDN__ = "${config_1.CONFIG.fqdn}";
-    window.__APP_NAME__ = "${config_1.CONFIG.appName}";
+    window.__BASE_PATH__ = ${JSON.stringify(config_1.CONFIG.basePath)};
+    window.__FQDN__ = ${JSON.stringify(config_1.CONFIG.fqdn)};
+    window.__APP_NAME__ = ${JSON.stringify(config_1.CONFIG.appName)};
   </script>`;
             html = html.replace("<head>", `<head>${injection}`);
             res.setHeader("Content-Type", "text/html");
@@ -64,7 +64,7 @@ function createApp(botRunner, exchangeManager) {
         app.use(`${config_1.CONFIG.basePath}/api/market`, marketRouter);
         app.use(`${config_1.CONFIG.basePath}/api/system`, systemRouter);
         app.use(config_1.CONFIG.basePath, express_1.default.static(publicDir));
-        app.get(`${config_1.CONFIG.basePath}*`, serveSpa);
+        app.use(config_1.CONFIG.basePath, serveSpa);
     }
     // Static files and SPA fallback
     app.use(express_1.default.static(publicDir));

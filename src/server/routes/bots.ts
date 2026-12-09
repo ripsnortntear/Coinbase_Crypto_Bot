@@ -61,7 +61,21 @@ export function createBotsRouter(botRunner: BotRunner): Router {
         let balances = balanceCache.get(bot.exchange_account_id);
         if (!balances) {
           try {
-            balances = await exchangeManager.fetchBalances(bot, false);
+            balances = await exchangeManager.fetchBalances(
+              {
+                id: bot.exchange_account_id,
+                name: bot.name,
+                exchange_id: bot.exchange_id,
+                api_key_encrypted: bot.api_key_encrypted,
+                api_secret_encrypted: bot.api_secret_encrypted,
+                passphrase_encrypted: bot.passphrase_encrypted,
+                is_paper: bot.is_paper,
+                is_active: 1,
+                created_at: bot.created_at,
+                updated_at: bot.updated_at,
+              },
+              false
+            );
             balanceCache.set(bot.exchange_account_id, balances);
           } catch {
             balances = {};
@@ -235,6 +249,9 @@ export function createBotsRouter(botRunner: BotRunner): Router {
       }
 
       const newCapital = allocated_capital !== undefined ? Number(allocated_capital) : bot.allocated_capital;
+      if (!Number.isFinite(newCapital) || newCapital <= 0) {
+        return res.status(400).json({ ok: false, error: "allocated_capital must be a positive number" });
+      }
       const newName = name || bot.name;
 
       if (bot.strategy_type === "dca") {
