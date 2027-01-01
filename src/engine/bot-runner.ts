@@ -8,6 +8,7 @@ import { GridStrategy } from "./strategies/grid-strategy";
 import { DcaStrategy } from "./strategies/dca-strategy";
 import { MomentumStrategy } from "./strategies/momentum-strategy";
 import { BollingerStrategy } from "./strategies/bollinger-strategy";
+import { AlphaTrendStrategy } from "./strategies/alpha-trend-strategy";
 import { RebalanceStrategy } from "./strategies/rebalance-strategy";
 import { MarketMakerStrategy } from "./strategies/market-maker-strategy";
 import { CustomRuleStrategy } from "./strategies/custom-rule-strategy";
@@ -112,6 +113,9 @@ export class BotRunner extends EventEmitter {
         break;
       case "bollinger":
         strategy = new BollingerStrategy(bot, account, this.exchangeManager);
+        break;
+      case "alpha_trend":
+        strategy = new AlphaTrendStrategy(bot, account, this.exchangeManager);
         break;
       case "rebalance":
         strategy = new RebalanceStrategy(bot, account, this.exchangeManager);

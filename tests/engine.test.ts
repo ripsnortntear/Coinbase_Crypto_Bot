@@ -64,6 +64,26 @@ test("Backtester enforces 2.0% Fee Shield and produces valid metrics", async () 
   assert.ok(res.equityCurve.length > 0);
 });
 
+test("Backtester supports alpha_trend (EMA+MACD+RSI+ATR) strategy cleanly", async () => {
+  const bt = new Backtester(mockExchangeManager);
+  const res = await bt.run({
+    symbol: "ETH/USD",
+    strategyType: "alpha_trend",
+    timeframe: "1h",
+    candleLimit: 150,
+    initialCapital: 1000,
+    executionMode: "maker",
+    config: {
+      takeProfitPercentage: 3.5,
+      stopLossPercentage: 5.0,
+    },
+  });
+
+  assert.equal(res.metrics.candlesAnalyzed, 150);
+  assert.ok(res.metrics.finalEquity > 0);
+  assert.ok(res.equityCurve.length > 0);
+});
+
 test("StrategyOptimizer sweeps parameter grid and ranks top candidates", async () => {
   const opt = new StrategyOptimizer(mockExchangeManager);
   const res = await opt.optimize({

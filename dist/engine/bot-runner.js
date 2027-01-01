@@ -11,6 +11,7 @@ const grid_strategy_1 = require("./strategies/grid-strategy");
 const dca_strategy_1 = require("./strategies/dca-strategy");
 const momentum_strategy_1 = require("./strategies/momentum-strategy");
 const bollinger_strategy_1 = require("./strategies/bollinger-strategy");
+const alpha_trend_strategy_1 = require("./strategies/alpha-trend-strategy");
 const rebalance_strategy_1 = require("./strategies/rebalance-strategy");
 const market_maker_strategy_1 = require("./strategies/market-maker-strategy");
 const custom_rule_strategy_1 = require("./strategies/custom-rule-strategy");
@@ -107,6 +108,9 @@ class BotRunner extends events_1.default {
                 break;
             case "bollinger":
                 strategy = new bollinger_strategy_1.BollingerStrategy(bot, account, this.exchangeManager);
+                break;
+            case "alpha_trend":
+                strategy = new alpha_trend_strategy_1.AlphaTrendStrategy(bot, account, this.exchangeManager);
                 break;
             case "rebalance":
                 strategy = new rebalance_strategy_1.RebalanceStrategy(bot, account, this.exchangeManager);

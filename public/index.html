@@ -627,6 +627,13 @@
                 <span>Statistical mean reversion strategy</span>
               </div>
             </label>
+            <label class="strat-radio">
+              <input type="radio" name="strategy_type" value="alpha_trend">
+              <div class="strat-box">
+                <strong>⚡ Alpha Trend</strong>
+                <span>EMA + MACD + RSI + ATR dynamic TP/SL</span>
+              </div>
+            </label>
           </div>
         </div>
 
@@ -974,6 +981,7 @@
             <label>Strategy</label>
             <select id="btStrategy" class="input">
               <option value="dca" selected>DCA + Trailing TP</option>
+              <option value="alpha_trend">⚡ Alpha Trend (EMA+MACD+ATR)</option>
               <option value="bollinger">Bollinger Bands</option>
               <option value="momentum_rsi">Momentum RSI</option>
               <option value="grid">Grid Trading</option>

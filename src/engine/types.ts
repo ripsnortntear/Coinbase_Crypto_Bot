@@ -3,6 +3,7 @@ export type StrategyType =
   | "dca"
   | "momentum_rsi"
   | "bollinger"
+  | "alpha_trend"
   | "rebalance"
   | "market_maker"
   | "custom_rule"
@@ -60,6 +61,20 @@ export interface BollingerConfig {
   timeframe: string; // "5m"
   orderAmount: number;
   takeProfitPercentage: number;
+  stopLossPercentage: number;
+}
+
+export interface AlphaTrendConfig {
+  fastEma: number; // 9
+  slowEma: number; // 21
+  rsiPeriod: number; // 14
+  atrPeriod: number; // 14
+  atrTpMultiplier: number; // 2.5
+  atrSlMultiplier: number; // 1.5
+  timeframe: string; // "1h"
+  orderAmount: number;
+  takeProfitPercentage: number;
+  trailingTakeProfitPercentage?: number;
   stopLossPercentage: number;
 }
 

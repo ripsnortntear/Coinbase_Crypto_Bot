@@ -578,6 +578,7 @@
         dca: "DCA + TP",
         momentum_rsi: "MOMENTUM RSI",
         bollinger: "BOLLINGER BANDS",
+        alpha_trend: "⚡ ALPHA TREND",
       };
 
       return `
@@ -1301,6 +1302,20 @@
           stdDev: parseFloat(document.getElementById("bbStdDev").value || "2"),
           orderAmount: parseFloat(document.getElementById("bbAmount").value || "250"),
           timeframe: "5m",
+        };
+      } else if (strategy_type === "alpha_trend") {
+        config = {
+          fastEma: 9,
+          slowEma: 21,
+          rsiPeriod: 14,
+          atrPeriod: 14,
+          atrTpMultiplier: 2.5,
+          atrSlMultiplier: 1.5,
+          timeframe: "1h",
+          orderAmount: Math.max(5, Number((allocated_capital * 0.5).toFixed(2))),
+          takeProfitPercentage: 3.5,
+          trailingTakeProfitPercentage: 0.5,
+          stopLossPercentage: 5.0,
         };
       }
 

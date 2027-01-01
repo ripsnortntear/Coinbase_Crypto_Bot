@@ -1,4 +1,4 @@
-import { RSI, BollingerBands } from "technicalindicators";
+import { RSI, BollingerBands, EMA, MACD, ATR } from "technicalindicators";
 import { ExchangeManager } from "./exchange-manager";
 import { Candle, StrategyType } from "./types";
 
@@ -230,6 +230,58 @@ export class Backtester {
               executeSellAll(price, c.timestamp, `RSI Take Profit (${curRsi.toFixed(1)})`);
             } else if (stopLossPct > 0 && price <= avgEntry * (1 - stopLossPct / 100)) {
               executeSellAll(price, c.timestamp, "RSI Stop Loss");
+            }
+          }
+        }
+      } else if (req.strategyType === "alpha_trend" && closeHistory.length >= 35) {
+        const fastPeriod = Number(cfg.fastEma || 9);
+        const slowPeriod = Number(cfg.slowEma || 21);
+        const rsiPeriod = Number(cfg.rsiPeriod || 14);
+        const atrPeriod = Number(cfg.atrPeriod || 14);
+        const highHistory = candles.slice(0, i + 1).map((x) => x.high);
+        const lowHistory = candles.slice(0, i + 1).map((x) => x.low);
+        const fastEmas = EMA.calculate({ values: closeHistory, period: fastPeriod });
+        const slowEmas = EMA.calculate({ values: closeHistory, period: slowPeriod });
+        const rsis = RSI.calculate({ values: closeHistory, period: rsiPeriod });
+        const macds = MACD.calculate({
+          values: closeHistory,
+          fastPeriod: 12,
+          slowPeriod: 26,
+          signalPeriod: 9,
+          SimpleMAOscillator: false,
+          SimpleMASignal: false,
+        });
+        const atrs = ATR.calculate({ high: highHistory, low: lowHistory, close: closeHistory, period: atrPeriod });
+        if (fastEmas.length >= 2 && slowEmas.length >= 2 && rsis.length >= 2 && macds.length >= 2 && atrs.length >= 1) {
+          const curFast = fastEmas[fastEmas.length - 1];
+          const curSlow = slowEmas[slowEmas.length - 1];
+          const curRsi = rsis[rsis.length - 1];
+          const macdHist = Number(macds[macds.length - 1].histogram ?? 0);
+          const prevMacdHist = Number(macds[macds.length - 2].histogram ?? 0);
+          const atrPct = price > 0 ? (atrs[atrs.length - 1] / price) * 100 : 0;
+
+          if (
+            assetAmount <= 0.00001 &&
+            curFast > curSlow &&
+            price > curSlow &&
+            macdHist > 0 &&
+            macdHist >= prevMacdHist &&
+            curRsi >= 45 &&
+            curRsi <= 68 &&
+            atrPct >= 0.35
+          ) {
+            executeBuy(price, cash * 0.30, c.timestamp, `Alpha Trend Entry (RSI ${curRsi.toFixed(1)}, ATR ${atrPct.toFixed(2)}%)`);
+          } else if (assetAmount > 0.00001) {
+            const avgEntry = totalBuyCost / assetAmount;
+            const dynTp = Math.min(10.0, Math.max(takeProfitPct, atrPct * Number(cfg.atrTpMultiplier || 2.5)));
+            const dynSl = Math.max(2.0, Math.min(stopLossPct || 5.0, atrPct * Number(cfg.atrSlMultiplier || 1.5)));
+            const tpTarget = avgEntry * (1 + dynTp / 100);
+            if (c.high >= tpTarget) {
+              executeSellAll(tpTarget, c.timestamp, `Alpha Trend TP (+${dynTp.toFixed(1)}%)`);
+            } else if (curFast < curSlow && macdHist < 0 && price >= avgEntry * 1.02) {
+              executeSellAll(price, c.timestamp, "Alpha Trend Bearish Flip");
+            } else if (price <= avgEntry * (1 - dynSl / 100)) {
+              executeSellAll(price, c.timestamp, `Alpha Trend SL (-${dynSl.toFixed(1)}%)`);
             }
           }
         }

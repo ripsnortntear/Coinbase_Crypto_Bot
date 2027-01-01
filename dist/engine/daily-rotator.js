@@ -249,7 +249,7 @@ class DailyRotator {
             const candidates = [];
             // Sweep DCA, Bollinger, and Momentum RSI across the 13 most liquid Coinbase markets (300 x 1h = 12.5 days)
             for (const symbol of pairs) {
-                for (const strategyType of ["dca", "bollinger", "momentum_rsi"]) {
+                for (const strategyType of ["dca", "bollinger", "momentum_rsi", "alpha_trend"]) {
                     try {
                         const res = await this.optimizer.optimize({
                             symbol,
@@ -342,14 +342,28 @@ class DailyRotator {
                                 takeProfitPercentage: Math.max(3.0, Number(w.config.takeProfitPercentage || 4.0)),
                                 stopLossPercentage: 6.0,
                             }
-                            : {
-                                period: 20,
-                                stdDev: 2,
-                                timeframe: "1h",
-                                orderAmount: Math.max(2.0, Number((perBotCapital * 0.5).toFixed(2))),
-                                takeProfitPercentage: Math.max(3.0, Number(w.config.takeProfitPercentage || 4.0)),
-                                stopLossPercentage: 6.0,
-                            };
+                            : w.strategyType === "alpha_trend"
+                                ? {
+                                    fastEma: 9,
+                                    slowEma: 21,
+                                    rsiPeriod: 14,
+                                    atrPeriod: 14,
+                                    atrTpMultiplier: 2.5,
+                                    atrSlMultiplier: 1.5,
+                                    timeframe: "1h",
+                                    orderAmount: Math.max(2.0, Number((perBotCapital * 0.5).toFixed(2))),
+                                    takeProfitPercentage: Math.max(3.0, Number(w.config.takeProfitPercentage || 4.0)),
+                                    trailingTakeProfitPercentage: Number(w.config.trailingTakeProfitPercentage || 0.5),
+                                    stopLossPercentage: 5.0,
+                                }
+                                : {
+                                    period: 20,
+                                    stdDev: 2,
+                                    timeframe: "1h",
+                                    orderAmount: Math.max(2.0, Number((perBotCapital * 0.5).toFixed(2))),
+                                    takeProfitPercentage: Math.max(3.0, Number(w.config.takeProfitPercentage || 4.0)),
+                                    stopLossPercentage: 6.0,
+                                };
                     if (existing) {
                         this.db.prepare("UPDATE trading_bots SET config_json = ?, updated_at = datetime('now') WHERE id = ?")
                             .run(JSON.stringify(botConfig), existing.id);
@@ -368,7 +382,13 @@ class DailyRotator {
                         remainingFreeCash -= alloc;
                         const botId = `bot-${crypto_1.default.randomUUID()}`;
                         const base = w.symbol.split("/")[0];
-                        const stratLabel = w.strategyType === "dca" ? "DCA" : w.strategyType === "momentum_rsi" ? "RSI" : "Bollinger";
+                        const stratLabel = w.strategyType === "dca"
+                            ? "DCA"
+                            : w.strategyType === "momentum_rsi"
+                                ? "RSI"
+                                : w.strategyType === "alpha_trend"
+                                    ? "Alpha"
+                                    : "Bollinger";
                         const name = `Auto ${base} ${stratLabel}`;
                         const now = new Date().toISOString();
                         this.db.prepare(`
